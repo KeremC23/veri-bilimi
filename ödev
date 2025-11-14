@@ -1,0 +1,187 @@
+soru1
+    metin = input("Bir metin girin: ")
+    print(metin)
+
+soru2()
+    s1 = float(input("1. sayı: "))
+    s2 = float(input("2. sayı: "))
+    print("Toplam:", s1 + s2)
+
+ soru3
+    s = int(input("Sayı: "))
+    print("Çift" if s % 2 == 0 else "Tek")
+
+ soru4
+    s1 = float(input("1. sayı: "))
+    s2 = float(input("2. sayı: "))
+    islem = input("İşlem (+ - * /): ")
+    if islem == "+": print(s1 + s2)
+    elif islem == "-": print(s1 - s2)
+    elif islem == "*": print(s1 * s2)
+    elif islem == "/":
+        if s2 != 0: print(s1 / s2)
+        else: print("Sıfıra bölünemez!")
+    else:
+        print("Geçersiz işlem")
+
+soru5
+    try:
+        s1 = float(input("1. sayı: "))
+        s2 = float(input("2. sayı: "))
+        islem = input("İşlem (+ - * /): ")
+        if islem == "+": print(s1 + s2)
+        elif islem == "-": print(s1 - s2)
+        elif islem == "*": print(s1 * s2)
+        elif islem == "/": print(s1 / s2)
+        else: print("Geçersiz işlem")
+    except:
+        print("Hatalı giriş!")
+
+ soru6
+    s = 0
+    while True:
+        islem = input("+ veya - (çıkış: q): ")
+        if islem == "+": s += 1
+        elif islem == "-": s -= 1
+        elif islem == "q": break
+        print("Sayı:", s)
+
+soru7
+    for i in range(-10, 11):
+        print(i, end=" ")
+
+soru8
+    metin = input("Metin: ")
+    print(",".join(metin))
+
+ soru9
+    dizi = [random.randint(1, 100) for _ in range(10)]
+    print(dizi)
+
+ soru10
+    for i in range(-100, 101):
+        if i % 5 == 0:
+            print(i, end=" ")
+
+ soru11
+    a, b, c = float(input()), float(input()), float(input())
+    s = sorted([a, b, c])
+    print(s)
+
+ soru12
+    n = int(input("Sayı: "))
+    f = 1
+    ac = ""
+    for i in range(1, n+1):
+        f *= i
+        ac += str(i)
+        if i != n:
+            ac += " x "
+    print(f"{n}! = {ac} = {f}")
+
+ soru13
+    metin = input("Cümle: ").split()
+    print("İlk:", metin[0])
+    print("Son:", metin[-1])
+
+ soru14
+    sayilar = list(map(float, input().split()))
+    print("Toplam:", sum(sayilar))
+    print("Ortalama:", sum(sayilar)/len(sayilar))
+
+ soru15
+    print(input("Metin: ").swapcase())
+
+ soru16
+    maas = float(input("Maaş: "))
+    oran = float(input("Zam (%): "))
+    print("Yeni maaş:", maas + maas*oran/100)
+
+ soru17
+    print("Toplam:", sum(map(float, input("Sayılar: ").split())))
+
+ soru18
+    while True:
+        g = input("Sayı (q çıkış): ")
+        if g == "q": break
+        s = int(g)
+        print("Çift" if s % 2 == 0 else "Tek")
+
+ soru19
+    for i in range(1, 301):
+        if i % 11 == 0:
+            print(i, end=" ")
+
+ soru20
+    vize = float(input("Vize: "))
+    gereken = (50 - 0.4*vize) / 0.6
+    print("Geçmek için gereken final:", gereken)
+
+ soru21
+    a, b, c = float(input()), float(input()), float(input())
+    s = (a+b+c)/2
+    alan = math.sqrt(s*(s-a)*(s-b)*(s-c))
+    print("Alan:", alan)
+
+ soru22
+    metin = input("Metin: ")
+    sesli = "aeıioöuüAEIİOÖUÜ"
+    print("Sesli harf:", sum(1 for h in metin if h in sesli))
+
+ soru23
+    for s in map(int, input("Sayılar: ").split()):
+        print(str(s) * s)
+
+ soru24
+    print(random.sample(range(1, 101), 10))
+
+ soru25
+    n = int(input("Sayı: "))
+    i = 2
+    print("Asal çarpanlar:", end=" ")
+    while i <= n:
+        if n % i == 0:
+            print(i, end=" ")
+            n //= i
+        else:
+            i += 1
+
+ soru26
+    kelimeler = input("Metin: ").split()
+    print("En uzun:", max(kelimeler, key=len))
+
+ soru27
+    n = float(input("Not: "))
+    if n >= 90: h = "AA"
+    elif n >= 85: h = "BA"
+    elif n >= 80: h = "BB"
+    elif n >= 75: h = "CB"
+    elif n >= 70: h = "CC"
+    elif n >= 60: h = "DC"
+    elif n >= 50: h = "DD"
+    else: h = "FF"
+    print("Harf notu:", h)
+
+soru28    kelimeler = input("Cümle: ").split()
+    print(" ".join(k[::-1] for k in kelimeler))
+
+ soru29
+    mors = {'A':'.-', 'B':'-...', 'C':'-.-.', 'D':'-..', 'E':'.',
+            'F':'..-.','G':'--.','H':'....','I':'..','J':'.---',
+            'K':'-.-','L':'.-..','M':'--','N':'-.','O':'---',
+            'P':'.--.','Q':'--.-','R':'.-.','S':'...','T':'-',
+            'U':'..-','V':'...-','W':'.--','X':'-..-','Y':'-.--',
+            'Z':'--..','1':'.----','2':'..---','3':'...--','4':'....-',
+            '5':'.....','6':'-....','7':'--...','8':'---..','9':'----.',
+            '0':'-----',' ':'/'}
+    metin = input("Metin: ").upper()
+    print(" ".join(mors.get(h, '?') for h in metin))
+
+ soru30
+    sayilar = list(map(int, input("Sayılar: ").split()))
+    toplam = 0
+    kum = []
+    for s in sayilar:
+        toplam += s
+        kum.append(toplam)
+    print("Kümülatif toplam:", kum)
