@@ -1,0 +1,670 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text; // Unicode karakterler için gerekli
+using System.Threading;
+using System.Diagnostics; // Akıcı oyun döngüsü (Stopwatch) için eklendi
+
+namespace AestheticSnake
+{
+    // ==========================================
+    // BÖLÜM 1: VERİ VE MODEL SINIFLARI (OOP)
+    // ==========================================
+
+    // 1. SINIF: Player (Encapsulation)
+    public class Player
+    {
+        private string _name;
+        private int _score;
+
+        public string Name
+        {
+            get { return _name; }
+            set { _name = string.IsNullOrWhiteSpace(value) ? "Anonim" : (value.Length > 10 ? value.Substring(0, 10) : value); }
+        }
+
+        public int Score
+        {
+            get { return _score; }
+            set { _score = value < 0 ? 0 : value; }
+        }
+
+        public Player(string name, int score)
+        {
+            Name = name;
+            Score = score;
+        }
+    }
+
+    // 2. SINIF: GameObject (Abstract Base Class - Inheritance/Polymorphism)
+    public abstract class GameObject
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+
+        public GameObject(int x, int y)
+        {
+            X = x;
+            Y = y;
+        }
+
+        public abstract void Draw();
+    }
+
+    // 3. SINIF: SnakePart (Kalıtım)
+    public class SnakePart : GameObject
+    {
+        public bool IsHead { get; set; } // Başı farklı çizmek için
+
+        public SnakePart(int x, int y, bool isHead = false) : base(x, y)
+        {
+            IsHead = isHead;
+        }
+
+        public override void Draw() // Polymorphism
+        {
+            if (!GameEngine.IsPointInArena(X, Y)) return; // Arena dışına çizmeyi engelle
+
+            Console.SetCursorPosition(X, Y);
+            if (IsHead)
+            {
+                Console.ForegroundColor = ConsoleColor.Cyan; // Baş turkuaz
+                Console.Write("☻"); // Gülen yüz baş
+            }
+            else
+            {
+                Console.ForegroundColor = ConsoleColor.Green; // Gövde yeşil
+                Console.Write("█"); // Dolu blok gövde
+            }
+            Console.ResetColor();
+        }
+    }
+
+    // 4. SINIF: Food (Normal Yem)
+    public class Food : GameObject
+    {
+        public Food(int x, int y) : base(x, y) { }
+
+        public override void Draw()
+        {
+            if (!GameEngine.IsPointInArena(X, Y)) return;
+            Console.SetCursorPosition(X, Y);
+            Console.ForegroundColor = ConsoleColor.Red; // Kırmızı parlak yem
+            Console.Write("♥"); // Kalp sembolü
+            Console.ResetColor();
+        }
+    }
+
+    // 5. SINIF: GoldenFood (Yenilik: Özel Yem)
+    public class GoldenFood : GameObject
+    {
+        public GoldenFood(int x, int y) : base(x, y) { }
+
+        public override void Draw()
+        {
+            if (!GameEngine.IsPointInArena(X, Y)) return;
+            Console.SetCursorPosition(X, Y);
+            Console.ForegroundColor = ConsoleColor.Yellow; // Altın sarısı
+            Console.Write("★"); // Yıldız sembolü
+            Console.ResetColor();
+        }
+    }
+
+    // 6. SINIF: PoisonFood (Zehirli Yem)
+    public class PoisonFood : GameObject
+    {
+        public PoisonFood(int x, int y) : base(x, y) { }
+
+        public override void Draw()
+        {
+            if (!GameEngine.IsPointInArena(X, Y)) return;
+            Console.SetCursorPosition(X, Y);
+            Console.ForegroundColor = ConsoleColor.Magenta; // Mor zehir
+            Console.Write("☠"); // Kafatası sembolü
+            Console.ResetColor();
+        }
+    }
+
+    // ==========================================
+    // BÖLÜM 2: VERİ YÖNETİMİ (CRUD)
+    // ==========================================
+
+    // 7. SINIF: ScoreManager (CRUD & Exception Handling)
+    public class ScoreManager
+    {
+        private string filePath = "scores_aesthetic.txt";
+
+        public void AddScore(Player player)
+        {
+            try
+            {
+                using (StreamWriter sw = File.AppendText(filePath))
+                {
+                    sw.WriteLine($"{player.Name},{player.Score},{DateTime.Now.ToShortDateString()}");
+                }
+            }
+            catch (Exception ex)
+            {
+                // UI'ı bozmamak için oyun içinde sessizce hata loglanabilir
+            }
+        }
+
+        public List<Tuple<string, int, string>> GetScores()
+        {
+            var scores = new List<Tuple<string, int, string>>();
+            try
+            {
+                if (File.Exists(filePath))
+                {
+                    string[] lines = File.ReadAllLines(filePath);
+                    foreach (string line in lines)
+                    {
+                        string[] parts = line.Split(',');
+                        if (parts.Length == 3)
+                            scores.Add(new Tuple<string, int, string>(parts[0], int.Parse(parts[1]), parts[2]));
+                    }
+                }
+            }
+            catch { }
+            return scores.OrderByDescending(p => p.Item2).Take(10).ToList(); // Top 10
+        }
+
+        public void DeleteAllScores()
+        {
+            try { if (File.Exists(filePath)) File.Delete(filePath); } catch { }
+        }
+    }
+
+    // BÖLÜM 3: OYUN MOTORU VE ESTETİK (UI)
+
+    // 8. SINIF: GameEngine (Ana Program)
+    class GameEngine
+    {
+        // Estetik Boyutlar ve Ayarlar (BÜYÜTÜLDÜ)
+        public static int ArenaWidth = 80;  // Oyun alanı genişliği
+        public static int ArenaHeight = 35; // Oyun alanı yüksekliği
+        public static int HUDWidth = 30;    // Sağdaki panel genişliği
+        public static int TotalWidth = ArenaWidth + HUDWidth + 3; // Toplam pencere genişliği
+
+        static ScoreManager scoreManager = new ScoreManager();
+        static Random rnd = new Random();
+
+        static void Main(string[] args)
+        {
+            // Unicode karakterler (Semboller) için konsolu ayarla
+            Console.OutputEncoding = Encoding.UTF8;
+            Console.Title = "SYS SNAKE // AESTHETIC EDITION";
+
+            // Pencere boyutunu sabitle (Hata vermemesi için catch içinde)
+            try
+            {
+                Console.SetWindowSize(TotalWidth + 1, ArenaHeight + 4);
+                Console.SetBufferSize(TotalWidth + 1, ArenaHeight + 4);
+            }
+            catch { }
+
+            Console.CursorVisible = false;
+            ShowOpeningScreen();
+
+            bool exit = false;
+            while (!exit)
+            {
+                string choice = ShowMainMenu();
+                switch (choice)
+                {
+                    case "1": PlayGame(); break;
+                    case "2": ShowScores(); break;
+                    case "3": scoreManager.DeleteAllScores(); ShowMessage("Skorlar Silindi!"); break;
+                    case "4": exit = true; break;
+                }
+            }
+        }
+
+        // Helper: Nokta arena içinde mi? (Draw metodları için)
+        public static bool IsPointInArena(int x, int y)
+        {
+            return x > 0 && x < ArenaWidth && y > 0 && y < ArenaHeight;
+        }
+
+        static void PlayGame()
+        {
+            Console.Clear();
+            DrawAestheticInterface();
+
+            // HUD Başlıkları
+            WriteAt(ArenaWidth + 5, 2, "► OYUNCU BİLGİSİ", ConsoleColor.Cyan);
+            WriteAt(ArenaWidth + 5, 3, "-----------------", ConsoleColor.DarkGray);
+
+            Console.SetCursorPosition(ArenaWidth + 5, 4);
+            Console.ForegroundColor = ConsoleColor.White;
+            Console.Write("İsim: ");
+            string playerName = Console.ReadLine();
+            Player currentPlayer = new Player(playerName, 0);
+
+            // HUD'u isimle güncelle
+            WriteAt(ArenaWidth + 11, 4, currentPlayer.Name + "     ", ConsoleColor.Yellow);
+            WriteAt(ArenaWidth + 5, 6, "► DURUM", ConsoleColor.Cyan);
+            WriteAt(ArenaWidth + 5, 7, "-----------------", ConsoleColor.DarkGray);
+            UpdateHUDScore(0);
+            UpdateHUDLevel(1);
+
+            // Kontroller
+            WriteAt(ArenaWidth + 5, 12, "► KONTROLLER", ConsoleColor.Cyan);
+            WriteAt(ArenaWidth + 5, 13, "-----------------", ConsoleColor.DarkGray);
+            WriteAt(ArenaWidth + 7, 14, "↑ ↓ ← → : Hareket", ConsoleColor.Gray);
+            WriteAt(ArenaWidth + 7, 15, "ESC     : Çıkış", ConsoleColor.Gray);
+
+            // Semboller Sözlüğü
+            WriteAt(ArenaWidth + 5, 18, "► EFSANE", ConsoleColor.Cyan);
+            WriteAt(ArenaWidth + 5, 19, "-----------------", ConsoleColor.DarkGray);
+            Console.SetCursorPosition(ArenaWidth + 7, 20); Console.ForegroundColor = ConsoleColor.Red; Console.Write("♥"); Console.ForegroundColor = ConsoleColor.Gray; Console.Write(" : Normal Yem (+10)");
+            Console.SetCursorPosition(ArenaWidth + 7, 21); Console.ForegroundColor = ConsoleColor.Yellow; Console.Write("★"); Console.ForegroundColor = ConsoleColor.Gray; Console.Write(" : Altın Yem (+50)");
+            Console.SetCursorPosition(ArenaWidth + 7, 22); Console.ForegroundColor = ConsoleColor.Magenta; Console.Write("☠"); Console.ForegroundColor = ConsoleColor.Gray; Console.Write(" : Zehir (-1 Boy)");
+
+            // Oyun Nesnelerini Başlat
+            List<SnakePart> snake = new List<SnakePart> { new SnakePart(ArenaWidth / 2, ArenaHeight / 2, true) };
+
+            GameObject food = SpawnObject<Food>(snake, null, null);
+            GameObject poison = SpawnObject<PoisonFood>(snake, food, null);
+            GameObject goldenFood = null;
+
+            food.Draw();
+            poison.Draw();
+
+            int dirX = 1, dirY = 0;
+            int currentDirX = dirX;
+            int currentDirY = dirY;
+
+            bool isGameOver = false;
+            int gameSpeed = 75; // Başlangıç hızı
+            int level = 1;
+            int goldenFoodTimer = 0;
+
+            // AKICILIK İÇİN: Profesyonel Kronometre (Stopwatch)
+            Stopwatch sw = Stopwatch.StartNew();
+
+            // Oyun Döngüsü
+            while (!isGameOver)
+            {
+                // 1. ADIM: SÜREKLİ GİRDİ OKUMA (Gecikmesiz Hissiyat)
+                if (Console.KeyAvailable)
+                {
+                    ConsoleKey key = Console.ReadKey(true).Key;
+                    while (Console.KeyAvailable) Console.ReadKey(true); // Spam koruması
+
+                    if (key == ConsoleKey.Escape) { isGameOver = true; break; }
+
+                    if (key == ConsoleKey.UpArrow && currentDirY != 1) { dirX = 0; dirY = -1; }
+                    else if (key == ConsoleKey.DownArrow && currentDirY != -1) { dirX = 0; dirY = 1; }
+                    else if (key == ConsoleKey.LeftArrow && currentDirX != 1) { dirX = -1; dirY = 0; }
+                    else if (key == ConsoleKey.RightArrow && currentDirX != -1) { dirX = 1; dirY = 0; }
+                }
+
+                // 2. ADIM: HAREKET ZAMANI GELDİ Mİ?
+                if (sw.ElapsedMilliseconds >= gameSpeed)
+                {
+                    sw.Restart(); // Sayacı sıfırla
+
+                    // Fiili yönü güncelle
+                    currentDirX = dirX;
+                    currentDirY = dirY;
+
+                    int newX = snake[0].X + currentDirX;
+                    int newY = snake[0].Y + currentDirY;
+
+                    // Çarpışma Kontrolleri
+                    if (newX <= 0 || newX >= ArenaWidth || newY <= 0 || newY >= ArenaHeight || snake.Any(p => p.X == newX && p.Y == newY))
+                    {
+                        isGameOver = true;
+                        PlaySound("gameover");
+                        break;
+                    }
+
+                    int tailX = snake[snake.Count - 1].X;
+                    int tailY = snake[snake.Count - 1].Y;
+
+                    // Başı hareket ettir
+                    snake[0].IsHead = false;
+                    snake[0].Draw();
+                    snake.Insert(0, new SnakePart(newX, newY, true));
+
+                    bool ateSomething = false;
+
+                    // 1. Normal Yem Kontrolü
+                    if (newX == food.X && newY == food.Y)
+                    {
+                        currentPlayer.Score += 10;
+                        ateSomething = true;
+                        PlaySound("eat");
+                        food = SpawnObject<Food>(snake, poison, goldenFood);
+                        food.Draw();
+                    }
+                    // 2. Altın Yem Kontrolü
+                    else if (goldenFood != null && newX == goldenFood.X && newY == goldenFood.Y)
+                    {
+                        currentPlayer.Score += 50;
+                        ateSomething = true;
+                        PlaySound("golden");
+                        goldenFood = null;
+                    }
+                    // 3. Zehir Kontrolü
+                    else if (newX == poison.X && newY == poison.Y)
+                    {
+                        currentPlayer.Score -= 5;
+                        PlaySound("poison");
+                        poison = SpawnObject<PoisonFood>(snake, food, goldenFood);
+                        poison.Draw();
+
+                        RemoveTail(tailX, tailY, snake);
+
+                        if (snake.Count > 1)
+                        {
+                            int extraTailX = snake[snake.Count - 1].X;
+                            int extraTailY = snake[snake.Count - 1].Y;
+                            RemoveTail(extraTailX, extraTailY, snake);
+                        }
+                        ateSomething = true;
+                    }
+
+                    if (!ateSomething)
+                    {
+                        RemoveTail(tailX, tailY, snake);
+                    }
+
+                    snake[0].Draw();
+
+                    // Mekanikleri Güncelle
+                    int newLevel = (currentPlayer.Score / 50) + 1;
+                    if (newLevel > level)
+                    {
+                        level = newLevel;
+                        gameSpeed = Math.Max(30, 75 - (level * 3));
+                        UpdateHUDLevel(level);
+                        PlaySound("levelup");
+                    }
+                    UpdateHUDScore(currentPlayer.Score);
+
+                    // Altın Yem Mekaniği
+                    if (goldenFood == null && rnd.Next(0, 100) < 2)
+                    {
+                        goldenFood = SpawnObject<GoldenFood>(snake, food, poison);
+                        goldenFood.Draw();
+                        goldenFoodTimer = 100;
+                    }
+
+                    if (goldenFood != null)
+                    {
+                        goldenFoodTimer--;
+                        if (goldenFoodTimer <= 0)
+                        {
+                            if (IsPointInArena(goldenFood.X, goldenFood.Y) && !snake.Any(p => p.X == goldenFood.X && p.Y == goldenFood.Y))
+                            {
+                                Console.SetCursorPosition(goldenFood.X, goldenFood.Y);
+                                Console.Write(" ");
+                            }
+                            goldenFood = null;
+                        }
+                    }
+                }
+                else
+                {
+                    // Süre dolmadıysa işlemciyi yormamak için çok hafif dinlendir (1 milisaniye)
+                    Thread.Sleep(1);
+                }
+            }
+
+            ShowGameOverScreen(currentPlayer);
+            scoreManager.AddScore(currentPlayer);
+        }
+
+        // Helper: Kuyruğu ekrandan ve listeden sil
+        static void RemoveTail(int x, int y, List<SnakePart> snake)
+        {
+            if (IsPointInArena(x, y))
+            {
+                Console.SetCursorPosition(x, y);
+                Console.Write(" "); // Ekrandan sil
+            }
+            if (snake.Count > 0)
+                snake.RemoveAt(snake.Count - 1); // Listeden sil
+        }
+
+        // Helper: Boş bir noktada nesne oluştur (Generic OOP kullanımı)
+        static T SpawnObject<T>(List<SnakePart> snake, GameObject other1, GameObject other2) where T : GameObject
+        {
+            int x, y;
+            do
+            {
+                x = rnd.Next(1, ArenaWidth - 1);
+                y = rnd.Next(1, ArenaHeight - 1);
+            }
+            while (snake.Any(p => p.X == x && p.Y == y) ||
+                   (other1 != null && other1.X == x && other1.Y == y) ||
+                   (other2 != null && other2.X == x && other2.Y == y));
+
+            // T tipinde yeni bir nesne oluştur (Activator ile generic instantiating)
+            return (T)Activator.CreateInstance(typeof(T), x, y);
+        }
+
+        // ==========================================
+        // BÖLÜM 4: ESTETİK ÇİZİM VE SES METODLARI
+        // ==========================================
+
+        static void WriteAt(int x, int y, string text, ConsoleColor color = ConsoleColor.White)
+        {
+            try
+            {
+                Console.SetCursorPosition(x, y);
+                Console.ForegroundColor = color;
+                Console.Write(text);
+                Console.ResetColor();
+            }
+            catch { }
+        }
+
+        static void DrawAestheticInterface()
+        {
+            Console.Clear();
+            Console.ForegroundColor = ConsoleColor.DarkGray;
+
+            // 1. Oyun Arenası Çerçevesi (Box Drawing)
+            // Köşeler
+            WriteAt(0, 0, "╔");
+            WriteAt(ArenaWidth, 0, "╗");
+            WriteAt(0, ArenaHeight, "╚");
+            WriteAt(ArenaWidth, ArenaHeight, "╝");
+
+            // Yatay Çizgiler
+            for (int i = 1; i < ArenaWidth; i++)
+            {
+                WriteAt(i, 0, "═");
+                WriteAt(i, ArenaHeight, "═");
+            }
+            // Dikey Çizgiler
+            for (int i = 1; i < ArenaHeight; i++)
+            {
+                WriteAt(0, i, "║");
+                WriteAt(ArenaWidth, i, "║");
+            }
+
+            // 2. HUD Paneli Çerçevesi
+            int hudStartX = ArenaWidth + 2;
+
+            // HUD Köşeler
+            WriteAt(hudStartX, 0, "╠"); // Arenaya birleşme noktası
+            WriteAt(TotalWidth, 0, "╗");
+            WriteAt(hudStartX, ArenaHeight, "╩"); // Arenaya birleşme noktası
+            WriteAt(TotalWidth, ArenaHeight, "╝");
+
+            // HUD Yatay
+            for (int i = hudStartX + 1; i < TotalWidth; i++)
+            {
+                WriteAt(i, 0, "═");
+                WriteAt(i, ArenaHeight, "═");
+            }
+            // HUD Dikey
+            for (int i = 1; i < ArenaHeight; i++)
+            {
+                WriteAt(TotalWidth, i, "║");
+            }
+
+            Console.ResetColor();
+        }
+
+        static void UpdateHUDScore(int score)
+        {
+            WriteAt(ArenaWidth + 7, 8, "Skor : ", ConsoleColor.Gray);
+            WriteAt(ArenaWidth + 14, 8, score.ToString("D5") + "  ", ConsoleColor.Green); // 5 haneli yeşil skor
+        }
+
+        static void UpdateHUDLevel(int level)
+        {
+            WriteAt(ArenaWidth + 7, 9, "Seviye: ", ConsoleColor.Gray);
+            WriteAt(ArenaWidth + 14, 9, level.ToString("D2") + "      ", ConsoleColor.Magenta); // 2 haneli mor seviye
+        }
+
+        // Estetik Ses Efektleri (Oynanış Hissiyatı)
+        static void PlaySound(string type)
+        {
+            // Console.Beep(frekans, süre_ms)
+            try
+            {
+                switch (type)
+                {
+                    case "eat": Console.Beep(800, 50); break; // Tiz, kısa
+                    case "golden": Console.Beep(1200, 100); Console.Beep(1500, 100); break; // Melodik artış
+                    case "poison": Console.Beep(300, 150); break; // Kalın, uyarıcı
+                    case "levelup": Console.Beep(2000, 50); Console.Beep(2500, 50); Console.Beep(3000, 50); break; // Hızlı artış
+                    case "gameover": Console.Beep(400, 200); Console.Beep(200, 300); Console.Beep(100, 400); break; // Kalınlaşan azalış
+                }
+            }
+            catch { } // Ses kartı yoksa hata verme
+        }
+
+        static void ShowOpeningScreen()
+        {
+            Console.Clear();
+            Console.ForegroundColor = ConsoleColor.Green;
+            string asciiArt = @"
+   _____ __    _   __ ____    ____ __    ______
+  / ___// /   / | / // __ \  / __// /   / ____/
+  \__ \/ /   /  |/ // /_/ / / /_ / /   / __/   
+ ___/ / /___/ /|  // __  / / __// /___/ /___   
+/____/_____/_/ |_//_/ /_/ /_/  /_____/_____/   
+                                               
+           AESTHETIC EDITION // SYS
+";
+            Console.SetCursorPosition((TotalWidth / 2) - 23, 5);
+            foreach (char c in asciiArt)
+            {
+                Console.Write(c);
+                if (c == '\n') Console.SetCursorPosition((TotalWidth / 2) - 23, Console.CursorTop);
+                // Thread.Sleep(1); // İstenirse daktilo efekti
+            }
+
+            WriteAt((TotalWidth / 2) - 15, 15, "Yükleniyor...", ConsoleColor.Cyan);
+            Console.ForegroundColor = ConsoleColor.Cyan;
+            Console.SetCursorPosition((TotalWidth / 2) - 15, 16);
+            for (int i = 0; i < 30; i++)
+            {
+                Console.Write("█");
+                Thread.Sleep(20);
+            }
+            Console.ResetColor();
+        }
+
+        static string ShowMainMenu()
+        {
+            Console.Clear();
+            DrawAestheticInterface(); // Boş çerçeveyi çiz
+
+            int centerX = TotalWidth / 2;
+            int centerY = ArenaHeight / 2 - 3;
+
+            WriteAt(centerX - 10, centerY, "╔════ MENU ════╗", ConsoleColor.Cyan);
+            WriteAt(centerX - 10, centerY + 1, "║ 1. YENİ OYUN  ║", ConsoleColor.White);
+            WriteAt(centerX - 10, centerY + 2, "║ 2. SKORLAR    ║", ConsoleColor.White);
+            WriteAt(centerX - 10, centerY + 3, "║ 3. SIFIRLA    ║", ConsoleColor.White);
+            WriteAt(centerX - 10, centerY + 4, "║ 4. ÇIKIŞ      ║", ConsoleColor.White);
+            WriteAt(centerX - 10, centerY + 5, "╚══════════════╝", ConsoleColor.Cyan);
+            WriteAt(centerX - 10, centerY + 7, "Seçiminiz [1-4]: ", ConsoleColor.Gray);
+
+            Console.SetCursorPosition(centerX + 7, centerY + 7);
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.CursorVisible = true;
+            string choice = Console.ReadLine();
+            Console.CursorVisible = false;
+            return choice;
+        }
+
+        static void ShowScores()
+        {
+            Console.Clear();
+            DrawAestheticInterface();
+            int centerX = TotalWidth / 2;
+
+            WriteAt(centerX - 15, 3, "╔════════ LİDERLİK TABLOSU ════════╗", ConsoleColor.Yellow);
+            WriteAt(centerX - 15, 4, "║ SIRA | OYUNCU     | SKOR  | TARİH   ║", ConsoleColor.Gray);
+            WriteAt(centerX - 15, 5, "║------|------------|-------|---------║", ConsoleColor.DarkGray);
+
+            var scores = scoreManager.GetScores();
+            int row = 6;
+            if (scores.Count == 0)
+            {
+                WriteAt(centerX - 15, row, "║    -- Henüz Skor Kaydı Yok --       ║", ConsoleColor.Red);
+                row++;
+            }
+            else
+            {
+                for (int i = 0; i < scores.Count; i++)
+                {
+                    Console.SetCursorPosition(centerX - 15, row);
+                    Console.ForegroundColor = (i == 0) ? ConsoleColor.Cyan : ConsoleColor.White; // Birinci turkuaz
+                    Console.Write($"║ {(i + 1).ToString("D2")}   | {scores[i].Item1.PadRight(10)} | {scores[i].Item2.ToString("D5")} | {scores[i].Item3} ║");
+                    row++;
+                }
+            }
+            WriteAt(centerX - 15, row, "╚═════════════════════════════════════╝", ConsoleColor.Yellow);
+            WriteAt(centerX - 10, row + 2, "Devam etmek için bir tuşa basın...", ConsoleColor.DarkGray);
+            Console.ReadKey();
+        }
+
+        static void ShowGameOverScreen(Player player)
+        {
+            // Arena içini temizle (HUD kalsın)
+            for (int y = 1; y < ArenaHeight; y++)
+            {
+                Console.SetCursorPosition(1, y);
+                Console.Write(new string(' ', ArenaWidth - 1));
+            }
+
+            int centerX = ArenaWidth / 2;
+            int centerY = ArenaHeight / 2 - 3;
+
+            Console.ForegroundColor = ConsoleColor.Red;
+            WriteAt(centerX - 10, centerY, @"   ____  ___    __  _________   ");
+            WriteAt(centerX - 10, centerY + 1, @"  / __ \/   |  /  |/  / ____/   ");
+            WriteAt(centerX - 10, centerY + 2, @" / / / / /| | / /|_/ / __/      ");
+            WriteAt(centerX - 10, centerY + 3, @"/ /_/ / ___ |/ /  / / /___      ");
+            WriteAt(centerX - 10, centerY + 4, @"\____/_/  |_/_/  /_/_____/      ");
+            WriteAt(centerX - 10, centerY + 5, @"   ____ _   ____________        ");
+            WriteAt(centerX - 10, centerY + 6, @"  / __ \ | / / ____/ __ \       ");
+            WriteAt(centerX - 10, centerY + 7, @" / / / / |/ / __/ / /_/ /       ");
+            WriteAt(centerX - 10, centerY + 8, @"/ /_/ /|  _/ /___/ _, _/        ");
+            WriteAt(centerX - 10, centerY + 9, @"\____/ |_/ /_____/_/ |_|         ");
+
+            WriteAt(centerX - 8, centerY + 11, $"Final Skoru: {player.Score}", ConsoleColor.Green);
+            WriteAt(centerX - 10, centerY + 13, "Menüye dönmek için bir tuşa basın...", ConsoleColor.Gray);
+            Console.ReadKey();
+        }
+
+        static void ShowMessage(string message)
+        {
+            // HUD'da mesaj göster
+            WriteAt(ArenaWidth + 5, 24, ">> " + message, ConsoleColor.Yellow);
+            Thread.Sleep(1000);
+            WriteAt(ArenaWidth + 5, 24, new string(' ', HUDWidth - 2), ConsoleColor.Black); // Mesajı sil
+        }
+    }
+}
